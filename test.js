@@ -4377,6 +4377,32 @@ test('aliases, .ts to .js', (t) => {
   ])
 })
 
+test('.jsx and .tsx are found without their extension, and typed as .js and .ts', (t) => {
+  function readModule(url) {
+    if (url.href === 'file:///package.json') return '{ "type": "module" }'
+    if (url.href === 'file:///foo.js') return "import './bar'\nimport './baz'"
+    if (url.href === 'file:///bar.jsx') return 'export default <Bar />'
+    if (url.href === 'file:///baz.tsx') return 'export default <Baz /> as Element'
+
+    return null
+  }
+
+  const result = expandSync(
+    traverse(new URL('file:///foo.js'), { resolve: traverse.resolve.bare }, readModule)
+  )
+
+  t.alike(
+    result.values
+      .filter((value) => !value.url.href.endsWith('package.json'))
+      .map((value) => [value.url.href, value.type]),
+    [
+      ['file:///foo.js', constants.MODULE],
+      ['file:///bar.jsx', constants.MODULE],
+      ['file:///baz.tsx', constants.MODULE]
+    ]
+  )
+})
+
 test('aliases, .mts to .mjs', (t) => {
   function readModule(url) {
     if (url.href === 'file:///foo.mts') {

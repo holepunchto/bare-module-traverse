@@ -1220,7 +1220,9 @@ function moduleType(url, attributes, info, opts = {}) {
 
   switch (extension) {
     case '.js':
+    case '.jsx':
     case '.ts':
+    case '.tsx':
       return defaultType === constants.MODULE || (info !== null && info.type === 'module')
         ? constants.MODULE
         : constants.SCRIPT
