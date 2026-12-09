@@ -58,7 +58,7 @@
     "bare-bundle": "^1.11.0",
     "bare-host-parser": "^1.0.0",
     "bare-mime": "^1.0.0",
-    "bare-module-lexer": "^1.6.0",
+    "bare-module-lexer": "^1.9.0",
     "bare-module-resolve": "^1.7.0"
   },
   "devDependencies": {
