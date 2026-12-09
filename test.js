@@ -3331,6 +3331,70 @@ test('resolutions map, webassembly addon', (t) => {
   t.alike(result.return.addons, [new URL('file:///prebuilds/wasi-wasm32/foo.wasm')])
 })
 
+test('resolutions map, addons of other hosts left out', (t) => {
+  function readModule(url) {
+    if (url.href === 'file:///foo.js') return "const bar = require.addon('.')"
+    if (url.href === 'file:///prebuilds/darwin-arm64/foo.bare') return '<native code>'
+
+    return null
+  }
+
+  const resolutions = {
+    'file:///foo.js': {
+      '.': {
+        addon: {
+          darwin: { arm64: 'file:///prebuilds/darwin-arm64/foo.bare' },
+          linux: { x64: 'file:///prebuilds/linux-x64/foo.bare' }
+        }
+      }
+    }
+  }
+
+  const result = expandSync(
+    traverse(new URL('file:///foo.js'), { resolutions, hosts: ['darwin-arm64'] }, readModule)
+  )
+
+  t.alike(result.return.addons, [new URL('file:///prebuilds/darwin-arm64/foo.bare')])
+
+  t.exception(
+    () =>
+      expandSync(
+        traverse(new URL('file:///foo.js'), { resolutions, hosts: ['linux-x64'] }, readModule)
+      ),
+    /MODULE_NOT_FOUND/
+  )
+})
+
+test('resolutions map, addon of a host that falls back to the default', (t) => {
+  function readModule(url) {
+    if (url.href === 'file:///foo.js') return "const bar = require.addon('.')"
+    if (url.href === 'file:///prebuilds/ios-arm64/foo.bare') return '<native code>'
+
+    return null
+  }
+
+  const resolutions = {
+    'file:///foo.js': {
+      '.': {
+        addon: {
+          ios: {
+            arm64: {
+              simulator: 'file:///prebuilds/ios-arm64-simulator/foo.bare',
+              default: 'file:///prebuilds/ios-arm64/foo.bare'
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const result = expandSync(
+    traverse(new URL('file:///foo.js'), { resolutions, hosts: ['ios-arm64'] }, readModule)
+  )
+
+  t.alike(result.return.addons, [new URL('file:///prebuilds/ios-arm64/foo.bare')])
+})
+
 test('resolutions map lexes the source it was given', (t) => {
   const source = "module.exports = require('./bar.js')"
 

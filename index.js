@@ -4,6 +4,8 @@ const lex = require('bare-module-lexer')
 const MIME = require('bare-mime')
 const hostParser = require('bare-host-parser')
 const resolve = require('./lib/resolve')
+const hostConditions = require('./lib/conditions')
+const defaultHosts = require('./lib/hosts')
 const errors = require('./lib/errors')
 
 const constants = {
@@ -440,6 +442,14 @@ exports.preresolved = function* (
 
   let info = null
 
+  // Only the addons of the hosts that the graph is traversed for are followed,
+  // so that a bundle whose addons for other hosts were left out still loads.
+  const addonConditions = hostConditions(
+    ['addon', 'bare', 'node'],
+    opts.addonHost ? [opts.addonHost] : opts.hosts || defaultHosts(opts.host),
+    opts.conditions || []
+  )
+
   for (const [specifier, entry] of Object.entries(imports)) {
     const stack = [{ entry, addon: false, asset: false }]
 
@@ -513,7 +523,9 @@ exports.preresolved = function* (
           }
         }
       } else {
-        for (const [condition, child] of Object.entries(entry)) {
+        const children = addon ? taken(entry, addonConditions) : Object.entries(entry)
+
+        for (const [condition, child] of children) {
           stack.push({
             entry: child,
             addon: addon || condition === 'addon',
@@ -822,6 +834,23 @@ function* resolveImport(entry, specifier, condition, parentURL, imports, artifac
         throw errors.MODULE_NOT_FOUND(message, specifier, parentURL, candidates)
     }
   }
+}
+
+// The conditions of an entry that a resolver takes for any of the sets of
+// conditions, which is the first of them that matches each set.
+function taken(entry, conditions) {
+  const keys = new Set()
+
+  for (const set of conditions) {
+    for (const key of Object.keys(entry)) {
+      if (key === 'default' || set.includes(key)) {
+        keys.add(key)
+        break
+      }
+    }
+  }
+
+  return Object.entries(entry).filter(([key]) => keys.has(key))
 }
 
 // A resolution covers the native hosts whose conditions start with its own,
