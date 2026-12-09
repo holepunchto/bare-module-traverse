@@ -327,21 +327,28 @@ exports.module = function* (url, source, attributes, artifacts, visited, opts = 
     }
   }
 
-  const type = moduleType(url, attributes, info, opts)
-  const naturalType = naturalModuleType(url, attributes, info, type, opts)
+  const lexed =
+    asset === false && isJavaScript(moduleType(url, attributes, info, opts)) ? lex(source) : null
 
-  if (asset === false) opts.types.set(url.href, { type, asserted: attributes.type, info })
+  const moduleSyntax = lexed !== null && lexed.moduleSyntax
+
+  const type = moduleType(url, attributes, info, opts, moduleSyntax)
+  const naturalType = naturalModuleType(url, attributes, info, type, opts, moduleSyntax)
+
+  if (asset === false) {
+    opts.types.set(url.href, { type, asserted: attributes.type, info, moduleSyntax })
+  }
 
   const lexer = { imports: [], exports: [] }
 
   if (asset === false) {
-    if (type === constants.SCRIPT || type === constants.MODULE) {
-      yield* exports.imports(url, source, imports, artifacts, lexer, visited, {
+    if (lexed !== null) {
+      yield* linkImports(url, lexed, imports, artifacts, lexer, visited, {
         ...opts,
         importType: 0
       })
 
-      opts.lexers.set(url.href, lexer)
+      opts.lexers.set(url.href, lexed)
     } else if (type === constants.ADDON && artifacts !== null) {
       yield* exports.addons(url, artifacts, visited, opts)
     }
@@ -524,7 +531,9 @@ exports.preresolved = function* (
     }
   }
 
-  const type = moduleType(url, attributes, info, opts)
+  const moduleSyntax = lexed !== null && lexed.moduleSyntax
+
+  const type = moduleType(url, attributes, info, opts, moduleSyntax)
 
   const lexer = { imports: [], exports: [] }
 
@@ -539,7 +548,7 @@ exports.preresolved = function* (
         url: exports.alias(url, opts),
         source,
         type,
-        naturalType: naturalModuleType(url, attributes, info, type, opts),
+        naturalType: naturalModuleType(url, attributes, info, type, opts, moduleSyntax),
         imports: compressImportsMap(imports),
         lexer
       },
@@ -551,8 +560,10 @@ exports.preresolved = function* (
 }
 
 exports.imports = function* (parentURL, source, imports, artifacts, lexer, visited, opts = {}) {
-  const lexed = lex(source)
+  yield* linkImports(parentURL, lex(source), imports, artifacts, lexer, visited, opts)
+}
 
+function* linkImports(parentURL, lexed, imports, artifacts, lexer, visited, opts) {
   lexer.exports = lexed.exports
 
   const links = []
@@ -1187,15 +1198,15 @@ function* postresolve(url) {
 // The type a module has on its own, ignoring import attributes. A JavaScript
 // data: URL has no type of its own, so this returns 0; its type depends on how
 // it is imported.
-function naturalModuleType(url, attributes, info, type, opts) {
+function naturalModuleType(url, attributes, info, type, opts, moduleSyntax) {
   if (attributes.type === undefined) return type
 
   if (url.protocol === 'data:') return 0
 
-  return moduleType(url, {}, info, opts)
+  return moduleType(url, {}, info, opts, moduleSyntax)
 }
 
-function moduleType(url, attributes, info, opts = {}) {
+function moduleType(url, attributes, info, opts = {}, moduleSyntax = false) {
   const { defaultType = constants.SCRIPT, aliases = null, typeFor = null } = opts
 
   if (url.protocol === 'data:') {
@@ -1223,9 +1234,15 @@ function moduleType(url, attributes, info, opts = {}) {
     case '.jsx':
     case '.ts':
     case '.tsx':
-      return defaultType === constants.MODULE || (info !== null && info.type === 'module')
-        ? constants.MODULE
-        : constants.SCRIPT
+      if (defaultType === constants.MODULE) return constants.MODULE
+
+      if (info !== null && info.type !== undefined) {
+        return info.type === 'module' ? constants.MODULE : constants.SCRIPT
+      }
+
+      // As in Node.js, a module whose package doesn't declare a type is an ES
+      // module if it has syntax that only an ES module may have.
+      return moduleSyntax ? constants.MODULE : constants.SCRIPT
     case '.cjs':
     case '.cts':
       return constants.SCRIPT
@@ -1258,7 +1275,7 @@ function assertTypeAgrees(url, attributes, recorded, opts) {
   const expected =
     typeof attributes.type === 'string'
       ? typeForAttribute(attributes.type)
-      : moduleType(url, {}, recorded.info, opts)
+      : moduleType(url, {}, recorded.info, opts, recorded.moduleSyntax)
 
   if (expected === recorded.type) return
 

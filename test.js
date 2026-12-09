@@ -107,8 +107,8 @@ test('import', (t) => {
     {
       url: new URL('file:///foo.js'),
       source: "import './bar.js'",
-      type: constants.SCRIPT,
-      naturalType: constants.SCRIPT,
+      type: constants.MODULE,
+      naturalType: constants.MODULE,
       imports: {
         './bar.js': 'file:///bar.js'
       },
@@ -128,8 +128,8 @@ test('import', (t) => {
     {
       url: new URL('file:///bar.js'),
       source: "import './baz.js'",
-      type: constants.SCRIPT,
-      naturalType: constants.SCRIPT,
+      type: constants.MODULE,
+      naturalType: constants.MODULE,
       imports: {
         './baz.js': 'file:///baz.js'
       },
@@ -149,8 +149,8 @@ test('import', (t) => {
     {
       url: new URL('file:///baz.js'),
       source: 'export default 42',
-      type: constants.SCRIPT,
-      naturalType: constants.SCRIPT,
+      type: constants.MODULE,
+      naturalType: constants.MODULE,
       imports: {},
       lexer: {
         imports: [],
@@ -240,8 +240,8 @@ test('cyclic import', (t) => {
     {
       url: new URL('file:///foo.js'),
       source: "import './bar.js'",
-      type: constants.SCRIPT,
-      naturalType: constants.SCRIPT,
+      type: constants.MODULE,
+      naturalType: constants.MODULE,
       imports: {
         './bar.js': 'file:///bar.js'
       },
@@ -261,8 +261,8 @@ test('cyclic import', (t) => {
     {
       url: new URL('file:///bar.js'),
       source: "import './foo.js'",
-      type: constants.SCRIPT,
-      naturalType: constants.SCRIPT,
+      type: constants.MODULE,
+      naturalType: constants.MODULE,
       imports: {
         './foo.js': 'file:///foo.js'
       },
@@ -5003,6 +5003,71 @@ test('import, extensionless, package type module', (t) => {
       }
     }
   ])
+})
+
+test('package without type, module type follows syntax', (t) => {
+  const modules = {
+    'file:///foo.js': "import './bar.js'\nrequire('./baz.js')",
+    'file:///bar.js': 'export default 42',
+    'file:///baz.js': "require('./qux.js')\nimport('./bar.js')",
+    'file:///qux.js': 'console.log(import.meta.url)',
+    'file:///package.json': '{ "name": "foo" }'
+  }
+
+  const result = expandSync(traverse(new URL('file:///foo.js'), (url) => modules[url.href] ?? null))
+
+  t.alike(
+    result.values.map((value) => [value.url.href, value.type, value.naturalType]),
+    [
+      ['file:///foo.js', constants.MODULE, constants.MODULE],
+      ['file:///package.json', constants.JSON, constants.JSON],
+      ['file:///bar.js', constants.MODULE, constants.MODULE],
+      ['file:///baz.js', constants.SCRIPT, constants.SCRIPT],
+      ['file:///qux.js', constants.MODULE, constants.MODULE]
+    ]
+  )
+})
+
+test('package type commonjs, module type ignores syntax', (t) => {
+  const modules = {
+    'file:///foo.js': 'export default 42',
+    'file:///package.json': '{ "type": "commonjs" }'
+  }
+
+  const result = expandSync(traverse(new URL('file:///foo.js'), (url) => modules[url.href] ?? null))
+
+  t.is(result.values[0].type, constants.SCRIPT)
+})
+
+test('package without type, module of module syntax imported with and without type attribute', (t) => {
+  const modules = {
+    'file:///foo.js': "import './baz.js' with { type: 'module' }\nimport './bar.js'",
+    'file:///bar.js': "import './baz.js'",
+    'file:///baz.js': 'export default 42'
+  }
+
+  const result = expandSync(traverse(new URL('file:///foo.js'), (url) => modules[url.href] ?? null))
+
+  t.alike(
+    result.values.map((value) => value.type),
+    [constants.MODULE, constants.MODULE, constants.MODULE]
+  )
+})
+
+test('package without type, module type follows syntax, resolutions map', (t) => {
+  const result = roundTrip({
+    'file:///foo.js': "import './bar.js'",
+    'file:///bar.js': 'module.exports = 42'
+  })
+
+  t.alike(
+    result.preresolved.values.map((value) => [value.url.href, value.type]),
+    [
+      ['file:///bar.js', constants.SCRIPT],
+      ['file:///foo.js', constants.MODULE]
+    ]
+  )
+  t.alike(result.preresolved.values, result.recorded.values)
 })
 
 test('require, bundle extension', (t) => {
